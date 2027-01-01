@@ -1,0 +1,144 @@
+name: p1_coalign_setting_a
+root_dir: './data/TruckV2X/train'
+validate_dir: './data/TruckV2X/val'
+
+yaml_parser: "load_point_pillar_params"
+
+truckv2x:
+  setting: 'setting_a'
+  ego_agent: 'random'
+  comm_range: 300.0
+  load_camera: false
+  filter_gt_by_points: true
+  min_pts_vru: 5
+  min_pts_vehicle: 15
+  mask_own_body: true
+  own_body_margin: 0.15
+  ground_align: false
+  use_visibility_cache: true
+  visibility_cache_dir: './data/TruckV2X/cache'
+
+train_params:
+  batch_size: 4
+  epoches: 14
+  eval_freq: 2
+  save_freq: 2
+  max_cav: 4
+
+fusion:
+  core_method: 'TruckV2XIntermediateFusionDataset'
+  args:
+    proj_first: false
+    cur_ego_pose_flag: true
+
+preprocess:
+  core_method: 'SpVoxelPreprocessor'
+  cav_lidar_range: &cav_lidar [-128.0, -64.0, -8.0, 128.0, 64.0, 6.0]
+  args:
+    voxel_size: &voxel_size [0.4, 0.4, 14.0]
+    max_points_per_voxel: 32
+    max_voxel_train: 32000
+    max_voxel_test: 70000
+
+data_augment:
+  - NAME: random_world_flip
+    ALONG_AXIS_LIST: ['x']
+  - NAME: random_world_rotation
+    WORLD_ROT_ANGLE: [-0.78539816, 0.78539816]
+  - NAME: random_world_scaling
+    WORLD_SCALE_RANGE: [0.95, 1.05]
+
+postprocess:
+  core_method: 'TruckV2XVoxelPostprocessor'
+  order: 'hwl'
+  max_num: 150
+  nms_thresh: 0.15
+  gt_range: *cav_lidar
+  max_box_dim: 22.0
+  z_filter_range: [-10.0, 10.0]
+  max_pre_nms: 500
+  anchor_args:
+    cav_lidar_range: *cav_lidar
+    feature_stride: 2
+    num: &anchor_num 6
+    class_anchors:
+      - name: 'Light'
+        l: 4.5
+        w: 2.0
+        h: 1.6
+        cz: 0.0
+        r: [0, 90]
+        pos_threshold: 0.60
+        neg_threshold: 0.45
+      - name: 'Heavy'
+        l: 10.0
+        w: 2.9
+        h: 3.6
+        cz: 0.5
+        r: [0, 90]
+        pos_threshold: 0.55
+        neg_threshold: 0.40
+      - name: 'VRU'
+        l: 1.2
+        w: 0.8
+        h: 1.6
+        cz: 0.0
+        r: [0, 90]
+        pos_threshold: 0.35
+        neg_threshold: 0.20
+  target_args:
+    pos_threshold: 0.60
+    neg_threshold: 0.45
+    score_threshold: 0.20
+
+model:
+  core_method: point_pillar_coalign
+  args:
+    voxel_size: *voxel_size
+    lidar_range: *cav_lidar
+    anchor_number: *anchor_num
+    anchor_num: *anchor_num
+    use_dir: true
+    compression: 4
+    comm_bytes_per_elem: 2
+    pillar_vfe:
+      use_norm: true
+      with_distance: false
+      use_absolute_xyz: true
+      num_filters: [64]
+    point_pillar_scatter:
+      num_features: 64
+    res_bev_backbone:
+      layer_nums: [3, 4, 5]
+      layer_strides: [2, 2, 2]
+      num_filters: [64, 128, 256]
+      upsample_strides: [1, 2, 4]
+      num_upsample_filter: [128, 128, 128]
+    shrink_header:
+      kernal_size: [3]
+      stride: [1]
+      padding: [1]
+      dim: [256]
+      input_dim: 384
+
+loss:
+  core_method: point_pillar_loss
+  args:
+    cls_weight: 1.0
+    reg: 2.0
+    dir_weight: 0.2
+    use_neg_mask: true
+
+optimizer:
+  core_method: AdamW
+  lr: 0.001
+  args:
+    eps: 1e-8
+    weight_decay: 1e-4
+
+lr_scheduler:
+  core_method: cosineannealwarm
+  epoches: 14
+  warmup_lr: 1e-5
+  warmup_epoches: 2
+  lr_min: 1e-5
